@@ -136,27 +136,29 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
     }
     final amountText = _refundAmount.text.trim();
     if (action == 'APPROVE') {
+      final availableValue = _financial!['refundableBalancePaise'];
+      final available = int.tryParse('$availableValue');
+      if (available == null || available < 0) {
+        setState(() => _error =
+            'Authoritative refundable balance is unavailable; refund approval is disabled.');
+        return false;
+      }
       if (amountText.isNotEmpty && !RegExp(r'^\d+$').hasMatch(amountText)) {
         setState(
             () => _error = 'Refund amount must be a whole number of paise.');
         return false;
       }
-      final captured = int.tryParse(
-          '${_financial!['capturedAmountPaise'] ?? _financial!['amountPaise']}');
       final requested =
-          amountText.isEmpty ? captured : int.tryParse(amountText);
-      if (requested == null ||
-          requested <= 0 ||
-          (captured != null && requested > captured)) {
+          amountText.isEmpty ? available : int.tryParse(amountText);
+      if (requested == null || requested <= 0 || requested > available) {
         setState(() => _error =
             'Refund amount must be positive and no greater than the authoritative refundable balance.');
         return false;
       }
     }
     final ticket = _view!['ticket'];
-    final amount = amountText.isEmpty
-        ? _financial!['capturedAmountPaise'] ?? _financial!['amountPaise']
-        : amountText;
+    final amount =
+        amountText.isEmpty ? _financial!['refundableBalancePaise'] : amountText;
     final consequence = action == 'APPROVE'
         ? 'This records operator approval only; provider submission remains a separate step.'
         : action == 'RECOVER'
@@ -171,7 +173,7 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
                     ? 'Confirm provider outcome recovery'
                     : 'Confirm provider refund submission'),
             content: Text(
-                'Business: ${ticket['businessId'] ?? _selected}\nPurchase reference: ${_financial!['transactionId'] ?? ticket['intentId']}\nCaptured amount: ${_money(_financial!['capturedAmountPaise'] ?? _financial!['amountPaise'], _financial!['currency'])}\nRefundable balance: ${_money(_financial!['refundableBalancePaise'] ?? _financial!['capturedAmountPaise'] ?? _financial!['amountPaise'], _financial!['currency'])}\nApproved amount: ${_money(amount, _financial!['currency'])}\nReason: ${_message.text.trim()}\n\n$consequence'),
+                'Business: ${ticket['businessId'] ?? _selected}\nPurchase reference: ${_financial!['transactionId'] ?? ticket['intentId']}\nCaptured amount: ${_money(_financial!['capturedAmountPaise'] ?? _financial!['amountPaise'], _financial!['currency'])}\nRefundable balance: ${_money(_financial!['refundableBalancePaise'], _financial!['currency'])}\nApproved amount: ${_money(amount, _financial!['currency'])}\nReason: ${_message.text.trim()}\n\n$consequence'),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(context, false),
@@ -190,10 +192,18 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
   }
 
   Future<void> _action(String action) async {
+    final originalBusiness = _selected;
+    final originalTicket = _view?['ticket']?['id'];
     if (action == 'STATUS' &&
         _view?['ticket']?['category'] == 'REFUND_REQUEST' &&
         _nextStatus == 'REFUND_APPROVED') {
       if (!await _confirmFinancialAction('APPROVE')) return;
+    }
+    if (!mounted ||
+        originalBusiness != _selected ||
+        originalTicket != _view?['ticket']?['id'] ||
+        !widget.service.signedIn) {
+      return;
     }
     await _run(() async {
       final ticket = _view!['ticket'];
@@ -232,8 +242,16 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
   }
 
   Future<void> _refundOperation(String operation) async {
+    final originalBusiness = _selected;
+    final originalTicket = _view?['ticket']?['id'];
     if (!await _confirmFinancialAction(
         operation == 'REFUND_RECOVER' ? 'RECOVER' : 'SUBMIT')) {
+      return;
+    }
+    if (!mounted ||
+        originalBusiness != _selected ||
+        originalTicket != _view?['ticket']?['id'] ||
+        !widget.service.signedIn) {
       return;
     }
     await _run(() async {

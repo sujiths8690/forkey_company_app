@@ -71,6 +71,7 @@ class _CommercialManagementScreenState
     extends ConsumerState<CommercialManagementScreen>
     with SingleTickerProviderStateMixin {
   CommercialManagementService? _service;
+  String? _serviceToken;
   List<Map<String, dynamic>> _plans = [],
       _addons = [],
       _promotions = [],
@@ -82,6 +83,7 @@ class _CommercialManagementScreenState
   List<Map<String, dynamic>> _businessAudit = [], _businessApprovals = [];
   bool _loading = true, _busy = false;
   String? _error;
+  int _inspectionGeneration = 0;
   late final TabController _tabs = TabController(length: 4, vsync: this);
 
   @override
@@ -110,6 +112,16 @@ class _CommercialManagementScreenState
   Future<void> _refresh() async {
     final auth = ref.read(adminAuthServiceProvider);
     if (auth.token == null) {
+      _inspectionGeneration++;
+      _service?.close();
+      _service = null;
+      _serviceToken = null;
+      _subscription = null;
+      _lifecycle = null;
+      _entitlements = null;
+      _usage = null;
+      _businessApprovals = [];
+      _businessAudit = [];
       setState(() {
         _loading = false;
         _error = 'Sign in with a governed company employee session first.';
@@ -117,8 +129,13 @@ class _CommercialManagementScreenState
       return;
     }
     try {
-      _service ??= CommercialManagementService(
-          baseUrl: AppConfig.orderBaseUrl, token: auth.token!);
+      final refreshToken = auth.token!;
+      if (_service == null || _serviceToken != auth.token) {
+        _service?.close();
+        _service = CommercialManagementService(
+            baseUrl: AppConfig.orderBaseUrl, token: auth.token!);
+        _serviceToken = auth.token;
+      }
       final result = await Future.wait([
         _service!.plans(),
         _service!.addons(),
@@ -126,7 +143,10 @@ class _CommercialManagementScreenState
         _service!.approvals()
       ]);
       final businesses = await auth.fetchUsers();
-      if (!mounted) return;
+      if (!mounted ||
+          ref.read(adminAuthServiceProvider).token != refreshToken) {
+        return;
+      }
       setState(() {
         _plans = result[0];
         _addons = result[1];
@@ -139,11 +159,12 @@ class _CommercialManagementScreenState
         _error = null;
       });
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _loading = false;
           _error = _friendly(e);
         });
+      }
     }
   }
 
@@ -170,9 +191,10 @@ class _CommercialManagementScreenState
     try {
       await action();
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(_friendly(e))));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -531,16 +553,37 @@ class _CommercialManagementScreenState
       setState(() => _error = 'Enter an authorized positive business ID.');
       return;
     }
+    final generation = ++_inspectionGeneration;
+    final auth = ref.read(adminAuthServiceProvider);
+    final token = auth.token;
+    final service = _service;
+    if (token == null || service == null || _serviceToken != token) {
+      setState(() =>
+          _error = 'The governed company session is no longer available.');
+      return;
+    }
+    setState(() {
+      _subscription = null;
+      _lifecycle = null;
+      _entitlements = null;
+      _usage = null;
+      _businessApprovals = [];
+      _businessAudit = [];
+    });
     await _run(() async {
       final values = await Future.wait([
-        _service!.business(id),
-        _service!.lifecycle(id),
-        _service!.entitlements(id),
-        _service!.usage(id),
-        _service!.businessApprovals(id),
-        _service!.audit(id)
+        service.business(id),
+        service.lifecycle(id),
+        service.entitlements(id),
+        service.usage(id),
+        service.businessApprovals(id),
+        service.audit(id)
       ]);
-      if (!mounted) return;
+      final currentAuth = ref.read(adminAuthServiceProvider);
+      if (!mounted ||
+          generation != _inspectionGeneration ||
+          currentAuth.token != token ||
+          _serviceToken != token) return;
       setState(() {
         _subscription = values[0] as Map<String, dynamic>;
         _lifecycle = values[1] as Map<String, dynamic>;
@@ -736,51 +779,8 @@ class _CommercialManagementScreenState
             SelectableText(
                 value.entries.map((e) => '${e.key}: ${e.value}').join('\n'))
           ])));
-  Widget _lifecycleCard(Map<String, dynamic> value) {
-    return SubscriptionLifecycleInspectionCard(value: value);
-    /*
-    final queues =
-        (value['queuedChanges'] as List? ?? const []).cast<dynamic>();
-    final renewals = (value['renewals'] as List? ?? const []).cast<dynamic>();
-    final operations =
-        (value['operations'] as List? ?? const []).cast<dynamic>();
-    Widget rows(String heading, List<dynamic> entries, String empty) =>
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(heading, style: const TextStyle(fontWeight: FontWeight.w600)),
-          if (entries.isEmpty)
-            Text(empty)
-          else
-            ...entries.map((row) => Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: SelectableText((row as Map)
-                    .entries
-                    .map((e) => '${e.key}: ${e.value}')
-                    .join(' • '))))
-        ]);
-    return Card(
-        child: Padding(
-            padding: const EdgeInsets.all(16),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Queued changes, renewals and financial review',
-                  style: TextStyle(fontWeight: FontWeight.w600)),
-              const SizedBox(height: 8),
-              rows(
-                  'AFTER_EXPIRY changes', queues, 'No visible queued changes.'),
-              const SizedBox(height: 12),
-              rows('Manual renewal history', renewals,
-                  'No visible manual renewals.'),
-              const SizedBox(height: 12),
-              rows('Operation/recovery state', operations,
-                  'No visible operation records.'),
-              const SizedBox(height: 12),
-              const Text(
-                  'REFUND_REVIEW is a review fence, not a refund decision. Receipt and reconciliation detail requires governed Financial Support access.')
-            ])));
-  }
-
-    */
-  }
+  Widget _lifecycleCard(Map<String, dynamic> value) =>
+      SubscriptionLifecycleInspectionCard(value: value);
 
   Widget _historyCard(String title, List<Map<String, dynamic>> rows) => Card(
       child: Padding(
