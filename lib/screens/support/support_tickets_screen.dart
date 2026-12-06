@@ -334,7 +334,6 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
           'REFUND_CONFLICTING'
         ],
         if (current == 'REFUND_PROCESSING') ...[
-          'REFUND_CONFIRMED',
           'REFUND_FAILED',
           'REFUND_CONFLICTING'
         ],
