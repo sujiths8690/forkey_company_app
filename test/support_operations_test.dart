@@ -54,6 +54,7 @@ void main() {
     await s.ticketAction(
         42, 'original', {'action': 'NOTE', 'commandId': 'stable'});
     await s.ticketFinancial(42, 'original');
+    await s.refundOperation(42, 'original', 'REFUND_RECOVER');
     await s.accessView('requests', 42);
     await s.accessMutation(
         'decisions', {'scopeKey': 'BUSINESS:42', 'decision': 'APPROVED'});
@@ -62,7 +63,8 @@ void main() {
     expect(
         calls[4].url.path, endsWith('/business/42/tickets/original/financial'));
     expect(jsonDecode(calls[4].body), {'operation': 'DETAIL'});
-    expect(calls[5].url.queryParameters['scopeKey'], 'BUSINESS:42');
+    expect(jsonDecode(calls[5].body), {'operation': 'REFUND_RECOVER'});
+    expect(calls[6].url.queryParameters['scopeKey'], 'BUSINESS:42');
   });
   testWidgets(
       'inbox detail keeps notes distinct and opens existing Q13 independent investigation',

@@ -34,4 +34,35 @@ void main() {
     await expectLater(service.promotions(), throwsA(isA<CommercialManagementFailure>()));
     service.close();
   });
+
+  test('subscription inspection uses governed Order reads and returns only server evidence', () async {
+    final calls = <http.Request>[];
+    final service = CommercialManagementService(
+      baseUrl: 'https://order.example', token: 'company-token',
+      client: MockClient((request) async {
+        calls.add(request);
+        final path = request.url.path;
+        if (path.endsWith('/audit') || path.endsWith('/approvals')) {
+          return http.Response(jsonEncode({'success': true, 'data': {'items': [{'action': 'SERVER_EVENT'}]}}), 200);
+        }
+        return http.Response(jsonEncode({'success': true, 'data': {'status': 'SERVER_AUTHORITATIVE'}}), 200);
+      }),
+    );
+    expect((await service.business(42))['status'], 'SERVER_AUTHORITATIVE');
+    expect((await service.lifecycle(42))['status'], 'SERVER_AUTHORITATIVE');
+    expect((await service.entitlements(42))['status'], 'SERVER_AUTHORITATIVE');
+    expect((await service.usage(42))['status'], 'SERVER_AUTHORITATIVE');
+    expect(await service.audit(42), hasLength(1));
+    expect(await service.businessApprovals(42), hasLength(1));
+    expect(calls.map((r) => r.url.path), containsAll([
+      '/api/company/subscriptions/businesses/42',
+      '/api/company/subscriptions/businesses/42/lifecycle',
+      '/api/company/subscriptions/businesses/42/entitlements',
+      '/api/company/subscriptions/businesses/42/usage',
+      '/api/company/subscriptions/businesses/42/audit',
+      '/api/company/subscriptions/businesses/42/approvals',
+    ]));
+    expect(calls.every((r) => r.headers['authorization'] == 'Bearer company-token'), isTrue);
+    service.close();
+  });
 }

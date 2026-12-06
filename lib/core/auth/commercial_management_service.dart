@@ -31,6 +31,7 @@ class CommercialManagementService {
   }
 
   Future<List<Map<String, dynamic>>> plans() async => ((await _request('GET', '/commercial/plans')) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  Future<List<Map<String, dynamic>>> addons() async => ((await _request('GET', '/commercial/addons')) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
   Future<List<Map<String, dynamic>>> promotions() async => ((await _request('GET', '/commercial/promotions')) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
   Future<List<Map<String, dynamic>>> approvals({String state = 'ALL'}) async => ((await _request('GET', '/commercial/approvals?state=$state')) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
   Future<Map<String, dynamic>> createPlanDraft({required String planId, required int pricePaise, String taxTreatment = 'PENDING_REVIEW', String termsVersion = 'DRAFT'}) async => Map<String, dynamic>.from(await _request('POST', '/commercial/plans/drafts', body: {'planId': planId, 'pricePaise': pricePaise, 'taxTreatment': taxTreatment, 'termsVersion': termsVersion}) as Map);
@@ -41,5 +42,17 @@ class CommercialManagementService {
   Future<Map<String, dynamic>> publish(String kind, String id, String approvalId, {Map<String, dynamic>? targetScope}) async => Map<String, dynamic>.from(await _request('POST', '/commercial/$kind/$id/publish-approved', body: {'approvalId': approvalId, 'targetScope': targetScope ?? {'kind': 'GLOBAL'}}) as Map);
   Future<Map<String, dynamic>> retire(String kind, String id, {Map<String, dynamic>? targetScope}) async => Map<String, dynamic>.from(await _request('POST', '/commercial/$kind/$id/retire', body: {'targetScope': targetScope ?? {'kind': 'GLOBAL'}}) as Map);
   Future<Map<String, dynamic>> preview(int basePaise, Map<String, dynamic> benefit) async => Map<String, dynamic>.from(await _request('POST', '/commercial/preview-discount', body: {'basePaise': basePaise, 'benefit': benefit}) as Map);
+  Future<Map<String, dynamic>> business(int businessId) => _inspection('/businesses/$businessId');
+  Future<Map<String, dynamic>> lifecycle(int businessId) => _inspection('/businesses/$businessId/lifecycle');
+  Future<Map<String, dynamic>> entitlements(int businessId) => _inspection('/businesses/$businessId/entitlements');
+  Future<Map<String, dynamic>> usage(int businessId) => _inspection('/businesses/$businessId/usage');
+  Future<List<Map<String, dynamic>>> audit(int businessId) => _inspectionItems('/businesses/$businessId/audit');
+  Future<List<Map<String, dynamic>>> businessApprovals(int businessId) => _inspectionItems('/businesses/$businessId/approvals');
+  Future<Map<String, dynamic>> _inspection(String path) async => Map<String, dynamic>.from(await _request('GET', path) as Map);
+  Future<List<Map<String, dynamic>>> _inspectionItems(String path) async {
+    final value = await _inspection(path);
+    final items = value['items'];
+    return items is List ? items.map((e) => Map<String, dynamic>.from(e as Map)).toList() : const [];
+  }
   void close() => client.close();
 }

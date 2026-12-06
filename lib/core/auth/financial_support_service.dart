@@ -134,6 +134,11 @@ class FinancialSupportService {
       _request(supportBase,
           '/business/$business/tickets/${Uri.encodeComponent(id)}/financial',
           body: {'operation': reconcile ? 'RECONCILE' : 'DETAIL'});
+  Future<Map<String, dynamic>> refundOperation(
+          int business, String id, String operation) =>
+      _request(supportBase,
+          '/business/$business/tickets/${Uri.encodeComponent(id)}/financial',
+          body: {'operation': operation});
   Future<Map<String, dynamic>> accessView(String kind, int business,
           {int? target, String? cursor}) =>
       _request(companyBaseUrl,

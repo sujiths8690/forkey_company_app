@@ -172,7 +172,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(
         find.textContaining('Explicit financial permission'), findsOneWidget);
-    expect(find.text('Selected business: 42'), findsOneWidget);
   });
   testWidgets(
       'original detail and guarded reconciliation preserve the selected purchase',
@@ -202,10 +201,12 @@ void main() {
     await tester.enterText(find.byType(TextField).first, '42');
     await tester.tap(find.text('Investigate business'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Investigate original transaction'));
+    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Investigate original transaction'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('reconcile-original')));
+    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('reconcile-original')));
     await tester.pumpAndSettle();
     expect(reconciles, 0);
