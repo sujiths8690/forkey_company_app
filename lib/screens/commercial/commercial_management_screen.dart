@@ -111,6 +111,7 @@ class _CommercialManagementScreenState
 
   Future<void> _refresh() async {
     final auth = ref.read(adminAuthServiceProvider);
+    final refreshToken = auth.token;
     if (auth.token == null) {
       _inspectionGeneration++;
       _service?.close();
@@ -129,7 +130,7 @@ class _CommercialManagementScreenState
       return;
     }
     try {
-      final refreshToken = auth.token!;
+      final activeToken = refreshToken!;
       if (_service == null || _serviceToken != auth.token) {
         _service?.close();
         _service = CommercialManagementService(
@@ -144,7 +145,7 @@ class _CommercialManagementScreenState
       ]);
       final businesses = await auth.fetchUsers();
       if (!mounted ||
-          ref.read(adminAuthServiceProvider).token != refreshToken) {
+          ref.read(adminAuthServiceProvider).token != activeToken) {
         return;
       }
       setState(() {
@@ -159,7 +160,8 @@ class _CommercialManagementScreenState
         _error = null;
       });
     } catch (e) {
-      if (mounted) {
+      if (mounted &&
+          ref.read(adminAuthServiceProvider).token == refreshToken) {
         setState(() {
           _loading = false;
           _error = _friendly(e);

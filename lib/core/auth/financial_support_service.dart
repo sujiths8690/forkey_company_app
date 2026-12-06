@@ -14,12 +14,14 @@ class FinancialSupportService {
   final String companyBaseUrl, financialBaseUrl;
   final http.Client client;
   String? _token;
+  int _sessionGeneration = 0;
   FinancialSupportService(
       {required this.companyBaseUrl,
       required this.financialBaseUrl,
       http.Client? client})
       : client = client ?? http.Client();
   bool get signedIn => _token != null;
+  int get sessionGeneration => _sessionGeneration;
   Future<Map<String, dynamic>> _request(String base, String route,
       {Map<String, dynamic>? body, bool authenticated = true}) async {
     final uri = Uri.parse('$base$route');
@@ -38,6 +40,7 @@ class FinancialSupportService {
         .timeout(const Duration(seconds: 25));
     if (response.statusCode == 401) {
       _token = null;
+      _sessionGeneration++;
       throw const FinancialSupportFailure('COMPANY_UNAUTHORIZED');
     }
     Map<String, dynamic> json;
@@ -58,6 +61,7 @@ class FinancialSupportService {
 
   Future<void> login(String email, String password) async {
     _token = null;
+    _sessionGeneration++;
     final data = await _request(companyBaseUrl, '/session/login',
         body: {'email': email.trim(), 'password': password},
         authenticated: false);
@@ -65,6 +69,7 @@ class FinancialSupportService {
       throw const FinancialSupportFailure('COMPANY_UNAUTHORIZED');
     }
     _token = data['token'];
+    _sessionGeneration++;
   }
 
   Future<Map<String, dynamic>> history(int business,
@@ -92,6 +97,7 @@ class FinancialSupportService {
       }
     } finally {
       _token = null;
+      _sessionGeneration++;
     }
   }
 
@@ -149,6 +155,7 @@ class FinancialSupportService {
 
   void close() {
     _token = null;
+    _sessionGeneration++;
     client.close();
   }
 }

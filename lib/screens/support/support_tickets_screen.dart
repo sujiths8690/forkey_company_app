@@ -12,8 +12,7 @@ class SupportTicketsScreen extends StatefulWidget {
 class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
   final _business = TextEditingController(),
       _employee = TextEditingController(),
-      _message = TextEditingController(),
-      _refundAmount = TextEditingController();
+      _message = TextEditingController();
   int? _selected;
   bool _busy = false;
   String? _status, _cursor, _error;
@@ -27,7 +26,6 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
     _business.dispose();
     _employee.dispose();
     _message.dispose();
-    _refundAmount.dispose();
     super.dispose();
   }
 
@@ -39,7 +37,6 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
     _cursor = null;
     _pending = null;
     _pendingId = null;
-    _refundAmount.clear();
     _nextStatus = 'IN_PROGRESS';
     _message.clear();
     _employee.clear();
@@ -99,7 +96,6 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
         if (!more && _view?['ticket']?['id'] != id) {
           _pending = null;
           _pendingId = null;
-          _refundAmount.clear();
           _message.clear();
         }
         final r = await widget.service.ticket(_selected!, id,
@@ -126,7 +122,8 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
     return '${currency ?? 'INR'} ${(n ~/ 100)}.${(n % 100).toString().padLeft(2, '0')}';
   }
 
-  Future<bool> _confirmFinancialAction(String action) async {
+  Future<bool> _confirmFinancialAction(String action,
+      {Map<String, dynamic>? operation}) async {
     if (_financial == null) {
       if (mounted) {
         setState(() => _error =
@@ -134,8 +131,18 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
       }
       return false;
     }
-    final amountText = _refundAmount.text.trim();
+    const amountText = '';
     if (action == 'APPROVE') {
+      if (_financial!['refundEligibility'] !=
+          'ELIGIBLE_UNACTIVATED_FULL_REFUND') {
+        if (mounted) {
+          setState(() => _error = _financial!['refundEligibility'] ==
+                  'INELIGIBLE_ALREADY_ACTIVATED'
+              ? 'This subscription has already been activated and is not eligible for a refund.'
+              : 'Full refund eligibility is unavailable or requires exceptional reconciliation.');
+        }
+        return false;
+      }
       final availableValue = _financial!['refundableBalancePaise'];
       final available = int.tryParse('$availableValue');
       if (available == null || available < 0) {
@@ -157,8 +164,17 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
       }
     }
     final ticket = _view!['ticket'];
-    final amount =
-        amountText.isEmpty ? _financial!['refundableBalancePaise'] : amountText;
+    final isApproval = action == 'APPROVE';
+    if (!isApproval && (operation == null || operation['amountPaise'] == null)) {
+      if (mounted) {
+        setState(() => _error =
+            'The approved refund operation is unavailable; consequential action is disabled.');
+      }
+      return false;
+    }
+    final amount = isApproval
+        ? (amountText.isEmpty ? _financial!['refundableBalancePaise'] : amountText)
+        : operation!['amountPaise'];
     final consequence = action == 'APPROVE'
         ? 'This records operator approval only; provider submission remains a separate step.'
         : action == 'RECOVER'
@@ -173,7 +189,7 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
                     ? 'Confirm provider outcome recovery'
                     : 'Confirm provider refund submission'),
             content: Text(
-                'Business: ${ticket['businessId'] ?? _selected}\nPurchase reference: ${_financial!['transactionId'] ?? ticket['intentId']}\nCaptured amount: ${_money(_financial!['capturedAmountPaise'] ?? _financial!['amountPaise'], _financial!['currency'])}\nRefundable balance: ${_money(_financial!['refundableBalancePaise'], _financial!['currency'])}\nApproved amount: ${_money(amount, _financial!['currency'])}\nReason: ${_message.text.trim()}\n\n$consequence'),
+                'Business: ${ticket['businessId'] ?? _selected}\nPurchase reference: ${operation?['operationId'] ?? _financial!['transactionId'] ?? ticket['intentId']}\nCaptured amount: ${_money(_financial!['capturedAmountPaise'] ?? _financial!['amountPaise'], _financial!['currency'])}\nRefundable balance: ${_money(_financial!['refundableBalancePaise'], _financial!['currency'])}\nExact operation amount: ${_money(amount, operation?['currency'] ?? _financial!['currency'])}\nReason: ${_message.text.trim()}\n\n$consequence'),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(context, false),
@@ -192,6 +208,7 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
   }
 
   Future<void> _action(String action) async {
+    final originalSession = widget.service.sessionGeneration;
     final originalBusiness = _selected;
     final originalTicket = _view?['ticket']?['id'];
     if (action == 'STATUS' &&
@@ -200,6 +217,7 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
       if (!await _confirmFinancialAction('APPROVE')) return;
     }
     if (!mounted ||
+        widget.service.sessionGeneration != originalSession ||
         originalBusiness != _selected ||
         originalTicket != _view?['ticket']?['id'] ||
         !widget.service.signedIn) {
@@ -219,10 +237,9 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
         if (action == 'STATUS' &&
             _view!['ticket']['category'] == 'REFUND_REQUEST')
           'reason': _message.text.trim(),
-        if (action == 'STATUS' &&
-            _nextStatus == 'REFUND_APPROVED' &&
-            _refundAmount.text.trim().isNotEmpty)
-          'refundAmountPaise': _refundAmount.text.trim(),
+        if (action == 'STATUS' && _nextStatus == 'REFUND_APPROVED')
+          'refundAmountPaise':
+              _financial!['refundableBalancePaise'].toString(),
         if (action == 'REPLY' || action == 'NOTE') 'text': _message.text
       };
       _pendingId = ticket['id'];
@@ -242,13 +259,19 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
   }
 
   Future<void> _refundOperation(String operation) async {
+    final boundOperation = _view?['refundOperation'];
     final originalBusiness = _selected;
+    final originalSession = widget.service.sessionGeneration;
     final originalTicket = _view?['ticket']?['id'];
     if (!await _confirmFinancialAction(
-        operation == 'REFUND_RECOVER' ? 'RECOVER' : 'SUBMIT')) {
+        operation == 'REFUND_RECOVER' ? 'RECOVER' : 'SUBMIT',
+        operation: boundOperation is Map
+            ? Map<String, dynamic>.from(boundOperation)
+            : null)) {
       return;
     }
     if (!mounted ||
+        widget.service.sessionGeneration != originalSession ||
         originalBusiness != _selected ||
         originalTicket != _view?['ticket']?['id'] ||
         !widget.service.signedIn) {
@@ -268,19 +291,54 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
   }
 
   Future<void> _investigate({bool reconcile = false}) async {
+    final business = _selected;
+    final ticketId = _view!['ticket']['id'] as String;
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => FinancialSupportScreen(
             service: widget.service,
-            ticketBusinessId: _selected,
-            ticketId: _view!['ticket']['id'])));
+            ticketBusinessId: business,
+            ticketId: ticketId)));
     if (mounted && !widget.service.signedIn) {
       setState(() {
         _clear();
         _selected = null;
         _business.clear();
       });
+    } else if (mounted && business == _selected && ticketId == _view?['ticket']?['id']) {
+      try {
+        final detail = await widget.service.ticketFinancial(business!, ticketId);
+        if (mounted && business == _selected && ticketId == _view?['ticket']?['id']) {
+          setState(() => _financial = detail);
+        }
+      } catch (_) {
+        if (mounted) setState(() => _financial = null);
+      }
     }
   }
+
+  List<String> _refundStatusOptions(String current) => [
+        current,
+        if (current == 'REFUND_REQUESTED') ...[
+          'REFUND_UNDER_REVIEW',
+          'REFUND_REJECTED'
+        ],
+        if (current == 'REFUND_UNDER_REVIEW') ...[
+          'REFUND_APPROVED',
+          'REFUND_REJECTED',
+          'REFUND_CONFLICTING'
+        ],
+        if (current == 'REFUND_APPROVED') 'REFUND_REJECTED',
+        if (current == 'REFUND_PROVIDER_PENDING') ...[
+          'REFUND_PROCESSING',
+          'REFUND_FAILED',
+          'REFUND_CONFLICTING'
+        ],
+        if (current == 'REFUND_PROCESSING') ...[
+          'REFUND_CONFIRMED',
+          'REFUND_FAILED',
+          'REFUND_CONFLICTING'
+        ],
+      ];
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -388,49 +446,35 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
                         child: const Text('Append internal note'))
                   ]),
                   DropdownButtonFormField<String>(
-                      initialValue: _nextStatus,
+                      initialValue: _view!['ticket']['category'] ==
+                              'REFUND_REQUEST'
+                          ? _refundStatusOptions(
+                                  _view!['ticket']['status'] as String)
+                              .contains(_nextStatus)
+                              ? _nextStatus
+                              : _view!['ticket']['status'] as String
+                          : _nextStatus,
                       items: (_view!['ticket']['category'] == 'REFUND_REQUEST'
-                              ? <String>[
-                                  if (_view!['ticket']['status'] ==
-                                      'REFUND_REQUESTED')
-                                    'REFUND_UNDER_REVIEW',
-                                  if (_view!['ticket']['status'] ==
-                                      'REFUND_REQUESTED')
-                                    'REFUND_REJECTED',
-                                  if (_view!['ticket']['status'] ==
-                                      'REFUND_UNDER_REVIEW')
-                                    'REFUND_APPROVED',
-                                  if (_view!['ticket']['status'] ==
-                                      'REFUND_UNDER_REVIEW')
-                                    'REFUND_REJECTED',
-                                  if (_view!['ticket']['status'] ==
-                                      'REFUND_UNDER_REVIEW')
-                                    'REFUND_CONFLICTING',
-                                  if (_view!['ticket']['status'] ==
-                                      'REFUND_APPROVED')
-                                    'REFUND_REJECTED',
-                                ]
+                              ? _refundStatusOptions(
+                                  _view!['ticket']['status'] as String)
                               : <String>[
                                   'IN_PROGRESS',
                                   'WAITING_FOR_CUSTOMER',
                                   'RESOLVED',
                                   'CLOSED',
                                 ])
-                          .map(
-                              (s) => DropdownMenuItem(value: s, child: Text(s)))
+                          .map((s) => DropdownMenuItem(
+                              value: s,
+                              enabled: s != _view!['ticket']['status'],
+                              child: Text(s)))
                           .toList(),
                       onChanged: _busy
                           ? null
                           : (v) => setState(() => _nextStatus = v!)),
                   if (_view!['ticket']['category'] == 'REFUND_REQUEST' &&
                       _nextStatus == 'REFUND_APPROVED')
-                    TextField(
-                        controller: _refundAmount,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                            labelText: 'Approved refund amount (paise)',
-                            helperText:
-                                'Whole paise only; leave blank only to approve the displayed full refundable balance.')),
+                    Text(
+                        'Authoritative full refund amount: ${_money(_financial?['capturedAmountPaise'], _financial?['currency'])}'),
                   TextButton(
                       onPressed: _busy ? null : () => _action('STATUS'),
                       child: const Text('Apply controlled status transition')),
