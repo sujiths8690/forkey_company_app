@@ -6,7 +6,7 @@ void main() {
   testWidgets(
       'renders authoritative queued change, renewal, lifecycle and review evidence',
       (tester) async {
-    await tester.pumpWidget(MaterialApp(
+    await tester.pumpWidget(const MaterialApp(
         home: Scaffold(
             body: SingleChildScrollView(
                 child: SubscriptionLifecycleInspectionCard(value: {
@@ -44,5 +44,41 @@ void main() {
     expect(find.text('No visible queued changes.'), findsOneWidget);
     expect(find.text('No visible manual renewals.'), findsOneWidget);
     expect(find.text('No visible operation records.'), findsOneWidget);
+  });
+
+  testWidgets(
+      'quota inspection preserves nullable pack evidence without an active cycle',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: SubscriptionQuotaInspectionCard(value: {
+            'status': 'NO_ACTIVE_CYCLE',
+            'cycle': null,
+            'recordedConsumption': null,
+            'allocations': [
+              {
+                'id': 'pack-1',
+                'sourceType': 'ADDON',
+                'capacity': '1000',
+                'recordedConsumed': null,
+                'remaining': null,
+                'startsAt': '2026-12-01T00:00:00.000Z',
+                'endsAt': '2026-12-31T00:00:00.000Z',
+                'spendable': false,
+                'availability': 'SUBSCRIPTION_INACTIVE',
+              },
+            ],
+          }),
+        ),
+      ),
+    ));
+
+    expect(find.text('Server status: NO_ACTIVE_CYCLE'), findsOneWidget);
+    expect(find.textContaining('Pack history remains visible'), findsOneWidget);
+    expect(find.text('Original capacity: 1000'), findsOneWidget);
+    expect(find.text('Recorded consumption: Unavailable'), findsOneWidget);
+    expect(find.text('Remaining: Unavailable'), findsOneWidget);
+    expect(find.textContaining('SUBSCRIPTION_INACTIVE'), findsOneWidget);
   });
 }

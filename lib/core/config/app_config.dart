@@ -49,7 +49,10 @@ class AppConfig {
       return value.endsWith('/') ? value.substring(0, value.length - 1) : value;
     }
     final uri = Uri.parse(errorBaseUrl);
-    return uri.replace(port: 4003, path: '').toString().replaceFirst(RegExp(r'/$'), '');
+    return uri
+        .replace(port: 4003, path: '')
+        .toString()
+        .replaceFirst(RegExp(r'/$'), '');
   }
 
   static String get orderBaseUrl {
@@ -63,6 +66,39 @@ class AppConfig {
     if (content.scheme != 'https' || content.host.isEmpty) {
       throw StateError('ORDER_BASE_URL is missing from .env');
     }
-    return content.replace(path: '', query: null, fragment: null).toString().replaceFirst(RegExp(r'/$'), '');
+    return content
+        .replace(path: '', query: null, fragment: null)
+        .toString()
+        .replaceFirst(RegExp(r'/$'), '');
+  }
+
+  static String get companySessionBaseUrl {
+    final value = dotenv.env['COMPANY_SESSION_BASE_URL']?.trim();
+    if (value == null || value.isEmpty) {
+      throw StateError('COMPANY_SESSION_BASE_URL is missing from .env');
+    }
+    return value.endsWith('/') ? value.substring(0, value.length - 1) : value;
+  }
+
+  static String get companyWebAuthnRpId {
+    final value = dotenv.env['COMPANY_WEBAUTHN_RP_ID']?.trim();
+    if (value == null || value.isEmpty) {
+      throw StateError('COMPANY_WEBAUTHN_RP_ID is missing from .env');
+    }
+    return value;
+  }
+
+  static Uri get companyWebAuthnOrigin {
+    final value = dotenv.env['COMPANY_WEBAUTHN_ORIGIN']?.trim();
+    final uri = value == null ? null : Uri.tryParse(value);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.path.isNotEmpty && uri.path != '/' ||
+        uri.query.isNotEmpty ||
+        uri.fragment.isNotEmpty) {
+      throw StateError('COMPANY_WEBAUTHN_ORIGIN must be an HTTPS origin');
+    }
+    return uri;
   }
 }
